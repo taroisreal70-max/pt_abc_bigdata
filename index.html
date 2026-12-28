@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sistem Big Data Barang — PT ABC</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">ABC</div>
+        <div>
+          <h1>SISTEM BIG DATA BARANG PT ABC</h1>
+          <p class="subtitle">Manajemen Inventaris &amp; Analitik Data Gudang Terintegrasi</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span class="db-badge" id="dbBadge">
+          <span class="pulse-dot"></span>
+          <span id="dbCountText">Memuat data...</span>
+        </span>
+        <a class="btn btn-outline" href="/api/kategori" target="_blank" rel="noopener" title="Buka JSON API Rekap Kategori di tab baru">
+          API Kategori
+        </a>
+        <a class="btn btn-outline" href="/api/items?page=1&limit=10" target="_blank" rel="noopener" title="Buka JSON API Data Barang di tab baru">
+          API Barang
+        </a>
+        <button class="btn btn-outline" id="btnExport" title="Unduh CSV sesuai filter aktif">
+          Ekspor CSV
+        </button>
+        <button class="btn btn-ghost" id="btnReseed" title="Reset database ke 1000 data dummy awal">
+          Reset 1000 Data
+        </button>
+        <button class="btn btn-primary" id="btnAdd">
+          + Tambah Barang
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- KPI Cards -->
+    <section class="kpi-grid" aria-label="Ringkasan Big Data">
+      <article class="kpi-card">
+        <div class="kpi-label">Total Record Barang</div>
+        <div class="kpi-value" id="kpiTotalRecords">-</div>
+        <div class="kpi-sub">3 Kategori Aktif</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Total Unit Stok</div>
+        <div class="kpi-value" id="kpiTotalStok">-</div>
+        <div class="kpi-sub">Tersebar di 5 Gudang</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Total Nilai Aset</div>
+        <div class="kpi-value kpi-money" id="kpiTotalNilai">-</div>
+        <div class="kpi-sub" id="kpiAvgHarga">Rata-rata harga: -</div>
+      </article>
+      <article class="kpi-card kpi-alert">
+        <div class="kpi-label">Peringatan Stok (&lt; 15)</div>
+        <div class="kpi-value" id="kpiStokMenipis">-</div>
+        <div class="kpi-sub" id="kpiStokHabis">Stok habis: -</div>
+      </article>
+    </section>
+
+    <!-- Analytics Grid -->
+    <section class="analytics-grid">
+      <article class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Grafik Rekap Jumlah Barang per Kategori</h2>
+            <p>Chart.js + Data Label &middot; Elektronik, Pecah Belah, dan ATK</p>
+          </div>
+          <button class="btn btn-excel" id="btnExcelKategori" title="Download Rekap Kategori (.xlsx)">
+            Download Excel (.xlsx)
+          </button>
+        </div>
+        <div class="chart-box" style="margin-bottom:14px;">
+          <canvas id="categoryChart" height="170"></canvas>
+        </div>
+        <div id="categoryStats" class="category-list"></div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Distribusi Nilai Aset per Gudang</h2>
+            <p>Agregasi stok dan nilai inventaris 5 cabang</p>
+          </div>
+        </div>
+        <div id="warehouseStats" class="warehouse-list"></div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Tren Barang Masuk (12 Bulan)</h2>
+            <p>Jumlah record barang masuk per bulan</p>
+          </div>
+        </div>
+        <div id="monthlyChart" class="chart-box"></div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Top 5 Aset Bernilai Tertinggi</h2>
+            <p>Berdasarkan stok &times; harga satuan</p>
+          </div>
+        </div>
+        <div id="topAssetsList" class="top-assets"></div>
+        <div class="condition-strip" id="conditionStats"></div>
+      </article>
+    </section>
+
+    <!-- Data Table Section -->
+    <section class="panel table-panel">
+      <div class="table-toolbar">
+        <div class="category-tabs" id="categoryTabs" role="tablist" aria-label="Filter Kategori">
+          <button class="tab active" data-cat="Semua">Semua</button>
+          <button class="tab" data-cat="Elektronik">Elektronik</button>
+          <button class="tab" data-cat="Pecah Belah">Pecah Belah</button>
+          <button class="tab" data-cat="ATK">ATK</button>
+        </div>
+
+        <div class="filters-row">
+          <div class="search-box">
+            <input type="search" id="searchInput" placeholder="Cari kode, nama barang, atau merek..." />
+          </div>
+          <select id="filterLokasi" aria-label="Filter Gudang">
+            <option value="Semua">Semua Gudang</option>
+            <option value="Gudang Pusat Jakarta">Gudang Pusat Jakarta</option>
+            <option value="Gudang Surabaya">Gudang Surabaya</option>
+            <option value="Gudang Bandung">Gudang Bandung</option>
+            <option value="Gudang Medan">Gudang Medan</option>
+            <option value="Gudang Semarang">Gudang Semarang</option>
+          </select>
+          <select id="filterKondisi" aria-label="Filter Kondisi">
+            <option value="Semua">Semua Kondisi</option>
+            <option value="Baik">Baik</option>
+            <option value="Perlu Cek">Perlu Cek</option>
+            <option value="Rusak Ringan">Rusak Ringan</option>
+          </select>
+          <select id="filterStok" aria-label="Filter Status Stok">
+            <option value="Semua">Semua Stok</option>
+            <option value="aman">Stok Aman (&ge; 15)</option>
+            <option value="menipis">Stok Menipis (&lt; 15)</option>
+            <option value="habis">Stok Habis (0)</option>
+          </select>
+          <select id="limitSelect" aria-label="Jumlah Baris">
+            <option value="10" selected>10 / hal</option>
+            <option value="20">20 / hal</option>
+            <option value="50">50 / hal</option>
+            <option value="100">100 / hal</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th data-sort="kode_barang" class="sortable">Kode</th>
+              <th data-sort="nama_barang" class="sortable">Nama Barang</th>
+              <th data-sort="kategori" class="sortable">Kategori</th>
+              <th data-sort="merek" class="sortable">Merek</th>
+              <th data-sort="stok" class="sortable num">Stok</th>
+              <th data-sort="harga_satuan" class="sortable num">Harga Satuan</th>
+              <th data-sort="total_nilai" class="sortable num">Total Nilai</th>
+              <th data-sort="lokasi_gudang" class="sortable">Gudang</th>
+              <th data-sort="kondisi" class="sortable">Kondisi</th>
+              <th data-sort="tanggal_masuk" class="sortable">Tgl Masuk</th>
+              <th class="actions-col">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody">
+            <tr><td colspan="11" class="loading-cell">Memuat 1.000 data barang...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="pagination-bar">
+        <div class="pagination-info" id="paginationInfo">Menampilkan 0 dari 0 data</div>
+        <div class="pagination-controls" id="paginationControls"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal Form Tambah / Edit -->
+  <div class="modal-backdrop hidden" id="itemModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="modalTitle">Tambah Barang Baru</h3>
+        <button class="modal-close" id="btnCloseModal" aria-label="Tutup">&times;</button>
+      </div>
+      <form id="itemForm" class="modal-body">
+        <input type="hidden" id="fieldId" />
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="fieldKode">Kode Barang *</label>
+            <input type="text" id="fieldKode" required placeholder="Contoh: ELK-1001" />
+          </div>
+          <div class="form-group">
+            <label for="fieldKategori">Kategori *</label>
+            <select id="fieldKategori" required>
+              <option value="Elektronik">Elektronik</option>
+              <option value="Pecah Belah">Pecah Belah</option>
+              <option value="ATK">ATK</option>
+            </select>
+          </div>
+          <div class="form-group full">
+            <label for="fieldNama">Nama Barang *</label>
+            <input type="text" id="fieldNama" required placeholder="Contoh: Laptop Bisnis 14 Inch Asus Pro" />
+          </div>
+          <div class="form-group">
+            <label for="fieldMerek">Merek *</label>
+            <input type="text" id="fieldMerek" required placeholder="Contoh: Asus" />
+          </div>
+          <div class="form-group">
+            <label for="fieldSatuan">Satuan *</label>
+            <select id="fieldSatuan" required>
+              <option value="Unit">Unit</option>
+              <option value="Pcs">Pcs</option>
+              <option value="Box">Box</option>
+              <option value="Rim">Rim</option>
+              <option value="Set">Set</option>
+              <option value="Pack">Pack</option>
+              <option value="Lusin">Lusin</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="fieldStok">Stok *</label>
+            <input type="number" id="fieldStok" min="0" required value="10" />
+          </div>
+          <div class="form-group">
+            <label for="fieldHarga">Harga Satuan (Rp) *</label>
+            <input type="number" id="fieldHarga" min="0" step="500" required value="100000" />
+          </div>
+          <div class="form-group">
+            <label for="fieldLokasi">Lokasi Gudang *</label>
+            <select id="fieldLokasi" required>
+              <option value="Gudang Pusat Jakarta">Gudang Pusat Jakarta</option>
+              <option value="Gudang Surabaya">Gudang Surabaya</option>
+              <option value="Gudang Bandung">Gudang Bandung</option>
+              <option value="Gudang Medan">Gudang Medan</option>
+              <option value="Gudang Semarang">Gudang Semarang</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="fieldKondisi">Kondisi *</label>
+            <select id="fieldKondisi" required>
+              <option value="Baik">Baik</option>
+              <option value="Perlu Cek">Perlu Cek</option>
+              <option value="Rusak Ringan">Rusak Ringan</option>
+            </select>
+          </div>
+          <div class="form-group full">
+            <label for="fieldTanggal">Tanggal Masuk *</label>
+            <input type="date" id="fieldTanggal" required />
+          </div>
+        </div>
+        <div class="form-error hidden" id="formError"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" id="btnCancelModal">Batal</button>
+          <button type="submit" class="btn btn-primary" id="btnSaveModal">Simpan Data</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
